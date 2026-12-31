@@ -1,0 +1,20 @@
+name: Local authorization lab
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile, test and deploy
+        run: bash scripts/start.sh
+      - name: Verify signatures, receipts, replay and balance deltas
+        run: bash scripts/check.sh
+      - name: Collect diagnostics
+        if: failure()
+        run: docker compose logs --tail=60
+      - name: Shut down local chain
+        if: always()
+        run: docker compose down

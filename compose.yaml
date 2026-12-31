@@ -1,0 +1,109 @@
+name: agentract
+x-base: &base
+  image: agentract-lab:local
+  platform: linux/amd64
+  pull_policy: never
+  init: true
+  networks: [lab]
+x-backend: &backend
+  <<: *base
+  depends_on:
+    deploy: {condition: service_completed_successfully}
+  healthcheck: &health
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=3)"]
+    interval: 8s
+    timeout: 5s
+    start_period: 15s
+    retries: 8
+x-validator: &validator
+  <<: *backend
+  command: [python, -m, uvicorn, backend.validator:app, --host, 0.0.0.0, --port, "8000"]
+x-urls: &urls
+  RPC: http://anvil:8545
+  NODE_A: http://validator-a:8000
+  NODE_B: http://validator-b:8000
+  NODE_C: http://validator-c:8000
+services:
+  anvil:
+    <<: *base
+    build: .
+    command: [anvil, --host, 0.0.0.0, --chain-id, "31337", --silent]
+    networks: [chain]
+  deploy:
+    <<: *base
+    command: [python, -m, backend.deploy]
+    environment: {RPC: "http://anvil:8545"}
+    depends_on: [anvil]
+    networks: [chain]
+    volumes:
+      - public:/lab/public
+      - owner:/lab/owner
+      - direct:/lab/direct
+      - gas:/lab/relayer
+      - va:/lab/a
+      - vb:/lab/b
+      - vc:/lab/c
+  validator-a:
+    <<: *validator
+    environment: {NODE: a}
+    volumes: [public:/lab/public:ro, va:/lab/a:ro]
+  validator-b:
+    <<: *validator
+    environment: {NODE: b}
+    volumes: [public:/lab/public:ro, vb:/lab/b:ro]
+  validator-c:
+    <<: *validator
+    environment: {NODE: c}
+    volumes: [public:/lab/public:ro, vc:/lab/c:ro]
+  relay:
+    <<: *backend
+    command: [python, -m, uvicorn, backend.relayer:app, --host, 0.0.0.0, --port, "8000"]
+    environment: *urls
+    networks: [lab,chain]
+    volumes: [public:/lab/public:ro, gas:/lab/relayer:ro]
+  agent:
+    <<: *backend
+    command: [python, -m, uvicorn, backend.agent:app, --host, 0.0.0.0, --port, "8000"]
+    environment: {OLLAMA_URL: "http://ollama:11434", MODEL: "qwen2.5:1.5b"}
+    networks: [inference]
+  console:
+    <<: *base
+    command: [python, -m, uvicorn, backend.api:app, --host, 0.0.0.0, --port, "8080"]
+    environment:
+      <<: *urls
+      RELAY: http://relay:8000
+      AGENT: http://agent:8000
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [lab,chain,inference,ui]
+    volumes: [public:/lab/public:ro, owner:/lab/owner:ro, direct:/lab/direct:ro]
+    depends_on:
+      deploy: {condition: service_completed_successfully}
+      relay: {condition: service_healthy}
+      agent: {condition: service_healthy}
+      validator-a: {condition: service_healthy}
+      validator-b: {condition: service_healthy}
+      validator-c: {condition: service_healthy}
+    healthcheck:
+      <<: *health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health',timeout=3)"]
+  ollama:
+    profiles: [ai]
+    image: ollama/ollama:0.40.26
+    environment: {OLLAMA_NO_CLOUD: "1"}
+    networks: [inference,model-pull]
+    volumes: [models:/root/.ollama]
+networks:
+  chain: {internal: true}
+  lab: {internal: true}
+  inference: {internal: true}
+  ui: {}
+  model-pull: {}
+volumes:
+  public: {}
+  owner: {}
+  direct: {}
+  gas: {}
+  va: {}
+  vb: {}
+  vc: {}
+  models: {}

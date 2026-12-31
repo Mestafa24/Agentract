@@ -221,3 +221,28 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+*.pyc
+__pycache__/
+.venv/
+*.log
+.env*
+key
+*.pem
+node_modules/
+dist/
+.cache/
+.pytest_cache/
+.ruff_cache/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+results/
+.DS_Store
+
+.native/
+
+# Local editor and IDE artifacts
+/.github/modernize/
+/.vscode/
+/.idea/
